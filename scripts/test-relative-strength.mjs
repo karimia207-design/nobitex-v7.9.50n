@@ -1,0 +1,20 @@
+import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const source=await readFile(path.join(root,'web/app.js'),'utf8');
+const start=source.indexOf('function calculateRelativeStrengthVsBTC(');assert.ok(start>=0);
+const tail=source.slice(start),next=tail.slice(1).search(/\nfunction\s+[A-Za-z_$][\w$]*\s*\(/);
+const fn=tail.slice(0,next<0?tail.length:next+1);
+const step=3600000,now=Date.UTC(2026,11,26,12,0,0);
+const context=vm.createContext({Array,Map,Math,Number,Date,TIMEFRAMES:{'1h':{seconds:3600}},dropOpenCandleStrict:(bars,key,asOf)=>bars.filter(x=>x.t+step<=asOf)});
+vm.runInContext(fn,context);
+const asset=[],btc=[];for(let i=0;i<30;i++){const t=now-(30-i)*step;const b=100+i;btc.push({t,o:b,h:b+1,l:b-1,c:b,v:100});asset.push({t,o:200+i*3,h:204+i*3,l:199+i*3,c:203+i*3,v:100});}
+const result=context.calculateRelativeStrengthVsBTC(asset,btc,now,20);
+assert.equal(result.available,true);assert.ok(result.excessPct>0);assert.equal(result.lookback,20);
+const stale=context.calculateRelativeStrengthVsBTC(asset.map(x=>({...x,t:x.t-5*step})),btc,now,20);assert.equal(stale.available,false);
+const gap=asset.filter((_,i)=>i!==20);assert.equal(context.calculateRelativeStrengthVsBTC(gap,btc,now,20).available,false);
+assert.equal(context.calculateRelativeStrengthVsBTC(asset,btc.slice(0,8),now,20).available,false);
+console.log('Relative-strength checks passed: aligned closed 1h bars, fresh benchmark, gap rejection and no synthetic BTC comparison.');

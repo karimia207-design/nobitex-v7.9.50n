@@ -1,0 +1,33 @@
+import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const source=await readFile(path.join(root,'web/app.js'),'utf8');
+function extract(name){const start=source.indexOf(`function ${name}(`);assert.ok(start>=0,`missing ${name}`);const tail=source.slice(start),next=tail.slice(1).search(/\nfunction\s+[A-Za-z_$][\w$]*\s*\(/);return tail.slice(0,next<0?tail.length:next+1);}
+const ctx=vm.createContext({Number,Math,Array,Object,String,Date});
+vm.runInContext(extract('detectClosedMarketStructure'),ctx);
+const base=Array.from({length:60},(_,i)=>{const c=100+Math.sin(i*.72)*1.8;return {t:1700000000000+i*300000,o:c-.2,h:c+.5,l:c-.5,c,v:100+i%7};});
+// Confirmed pivot high at index 52; previous close stays below it, final close crosses it.
+base[50]={...base[50],o:102,h:103.5,l:101.5,c:103,v:110};
+base[51]={...base[51],o:102,h:103,l:101,c:101.8,v:100};
+base[52]={...base[52],o:103,h:105,l:102,c:104,v:105};
+base[53]={...base[53],o:102,h:104,l:101.5,c:102,v:100};
+base[54]={...base[54],o:102,h:103.8,l:101.7,c:103,v:100};
+base[55]={...base[55],o:103,h:104.2,l:102.2,c:103.4,v:100};
+base[56]={...base[56],o:103,h:104,l:102.5,c:103,v:100};
+base[57]={...base[57],o:103,h:104,l:102.4,c:103.1,v:100};
+base[58]={...base[58],o:103,h:104,l:102.2,c:103,v:100};
+base[59]={...base[59],o:103.1,h:106,l:102.9,c:105.7,v:240};
+const result=ctx.detectClosedMarketStructure(base);
+assert.equal(result.ready,true);
+assert.equal(result.bullishBOS,true,'closed candle break above a confirmed swing high should register BOS');
+assert.ok(result.lastSwingHigh>0);
+assert.ok(result.evidence.includes('BOS صعودی'));
+assert.ok(result.premiumDiscount===null||['premium','discount'].includes(result.premiumDiscount.location),'premium/discount is only reported when a local confirmed pivot range exists');
+const invalid=ctx.detectClosedMarketStructure(base.slice(0,20));
+assert.equal(invalid.ready,false,'insufficient candle history must not create structure evidence');
+const malformed=base.map(x=>({...x}));malformed[10].h=1;
+assert.equal(ctx.detectClosedMarketStructure(malformed).ready,true,'isolated malformed bars are discarded but remaining valid history can still be evaluated');
+console.log('Market-structure tests passed: pivot confirmation, closed-candle BOS, evidence labels and insufficient-history guard.');
